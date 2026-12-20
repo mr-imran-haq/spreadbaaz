@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" role="img" aria-labelledby="title desc">
+<title id="title">Spreadbaaz</title><desc id="desc">Spreadbaaz online card game logo</desc>
+<g fill="none" stroke="#c9a24b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M18 20h604v110H18z" rx="18"/>
+<path d="M46 44l16 16 16-16M562 44l16 16 16-16"/>
+</g>
+<g transform="translate(40 32)">
+<path d="M48 0C35 20 12 33 12 55a27 27 0 0 0 51 12c-1 13-5 22-13 32h38c-8-10-12-19-13-32a27 27 0 0 0 51-12c0-22-23-35-36-55-11-16-31-16-42 0z" fill="#c9a24b"/>
+<path d="M48 72c-7-12-21-18-21-31 0-8 6-15 14-15 6 0 11 4 14 10 3-6 8-10 14-10 8 0 14 7 14 15 0 13-14 19-21 31-4 7-10 7-14 0z" fill="#0a2e22" opacity=".9"/>
+</g>
+<text x="205" y="99" font-family="Georgia,serif" font-size="76" font-weight="bold" letter-spacing="1" fill="#f7edcf">SPREAD<tspan fill="#c9a24b">BAAZ</tspan></text>
+</svg>

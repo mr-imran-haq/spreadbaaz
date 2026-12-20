@@ -1,0 +1,17 @@
+{
+  "name": "Spreadbaaz – Online Card Game",
+  "short_name": "Spreadbaaz",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a2e22",
+  "theme_color": "#0a2e22",
+  "description": "Play the 4-player Spreadbaaz card game online with friends.",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

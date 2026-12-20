@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spreadbaaz – Play 4-Player Cards Online with Friends</title>
+<meta name="description" content="Play Spreadbaaz, a free 4-player online trick-taking card game with friends. Create a room, share the code, and play Love, Dice, Chira and Trump cards in real time. No login or sign-up required. Works on phones and computers.">
+<meta name="keywords" content="Spreadbaaz, Spreadbaaz card game, online card game, 4 player card game, play cards with friends, multiplayer card game, trick-taking card game, no login card game, তাস খেলা অনলাইন, বন্ধুদের সাথে তাস খেলা">
+<meta name="theme-color" content="#0a2e22">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<link rel="canonical" href="{{BASE_URL}}/">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spreadbaaz">
+<meta property="og:title" content="Spreadbaaz – Play Cards Online with Friends">
+<meta property="og:description" content="Create a room, invite friends, and play the 4-player Spreadbaaz card game online. Free, real-time, and no login required.">
+<meta property="og:url" content="{{BASE_URL}}/">
+<meta property="og:image" content="{{BASE_URL}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Spreadbaaz – play cards with friends">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Spreadbaaz – Play Cards Online with Friends">
+<meta name="twitter:description" content="Free 4-player online card game. Create a room and invite your friends.">
+<meta name="twitter:image" content="{{BASE_URL}}/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"Spreadbaaz","alternateName":"Spreadbaaz Card Game","applicationCategory":"GameApplication","operatingSystem":"Any (web browser)","url":"{{BASE_URL}}/","description":"Free 4-player online Spreadbaaz card game. Create a room, invite friends, and play Love, Dice, Chira and Trump in real time. No login required.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"inLanguage":["en","bn"],"genre":"Card game","isAccessibleForFree":true,"browserRequirements":"Requires JavaScript and WebSocket support"}
+</script>
+</head>
+<body>
+
+<!-- ============ LANDING ============ -->
+<main id="view-landing" class="view">
+  <section class="landing">
+    <div class="landing-felt">
+      <div class="landing-panel">
+        <div class="hero-cards" aria-hidden="true"></div>
+        <h1 class="logo">Spreadbaaz</h1>
+        <p class="tagline">Four friends, one table. Play Love, Dice, Chira and Trump together on Spreadbaaz — no login, no sign-up.</p>
+
+        <label class="field">
+          <span>Your name</span>
+          <input id="inp-name" type="text" maxlength="16" autocomplete="nickname" placeholder="e.g. Rafi" enterkeyhint="go">
+        </label>
+
+        <div class="landing-actions">
+          <button id="btn-create" class="btn primary big">Create a room</button>
+          <button id="btn-showjoin" class="btn ghost big">Join a room</button>
+        </div>
+
+        <form id="join-box" class="join-box" hidden>
+          <label class="field">
+            <span>Room code</span>
+            <input id="inp-code" type="text" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCDE" enterkeyhint="go">
+          </label>
+          <button id="btn-join" class="btn primary big" type="submit">Join</button>
+        </form>
+        <p id="landing-msg" class="landing-msg" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="seo">
+    <div class="seo-inner">
+      <h2>Play Spreadbaaz online with friends</h2>
+      <p>Spreadbaaz is a four-player trick-taking card game. One person creates a room and gets a short code; friends join with that code from any phone, tablet or computer. The first four people sit at the table, everyone else can watch and chat and takes a seat automatically when someone leaves.</p>
+      <h3>How a round works</h3>
+      <ul>
+        <li>The deck has four suits: Love (hearts), Dice (diamonds), Chira (clubs) and Trump (spades, called Pan). Ace is highest, 2 is lowest.</li>
+        <li>The dealer shuffles and deals 13 cards to each player. In round one nobody calls: just win as many tricks as you can.</li>
+        <li>From round two each player calls how many tricks they will win (at least 2, and all calls together must reach 13).</li>
+        <li>You must follow the suit that was led and play a higher card when you can. No card of that suit? Play a Trump. Trump beats every other suit.</li>
+        <li>Make your call and you score it; miss it and you lose it. First to the target score (29 by default) wins.</li>
+      </ul>
+      <h3>Questions</h3>
+      <details><summary>Do I need to create an account?</summary><p>No. Enter a name, create or join a room, and play. Nothing is saved after the match ends.</p></details>
+      <details><summary>Does it work on a phone?</summary><p>Yes. Tap a card to select it and tap again to play. The layout adapts to phones, tablets and desktop screens.</p></details>
+      <details><summary>Can I play card games with friends who live far away?</summary><p>Yes. Share the room link or code on any chat app and everyone plays in real time over the internet.</p></details>
+    </div>
+  </section>
+</main>
+
+<!-- ============ GAME ============ -->
+<div id="view-game" class="view" hidden>
+  <header class="topbar">
+    <div class="brand">Spreadbaaz</div>
+    <button id="btn-code" class="code-chip" title="Copy invite link" aria-label="Copy invite link">
+      <span class="code-label">Room</span><b id="top-code">-----</b>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+    </button>
+    <div class="top-info"><span id="top-round"></span><span id="top-target"></span></div>
+    <div class="top-spacer"></div>
+    <button id="btn-sound" class="icon-btn" aria-label="Sound on/off"></button>
+    <button id="btn-menu" class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+  </header>
+
+  <div class="layout">
+    <section class="stage-wrap">
+      <div id="scorestrip" class="scorestrip" aria-live="off"></div>
+      <div id="stage" class="stage">
+        <div class="felt"></div>
+        <div id="banners" class="banners"></div>
+        <div id="center" class="center">
+          <div id="deck" class="deck"></div>
+          <div id="trick" class="trick"></div>
+        </div>
+        <div id="pods"></div>
+        <div id="react-layer" class="react-layer"></div>
+        <div id="lobby" class="lobby-card" hidden></div>
+        <div id="status" class="status-pill" hidden></div>
+        <div id="action-panel" class="action-panel" hidden></div>
+        <div id="hand-zone" class="hand-zone">
+          <div id="hint" class="hint"></div>
+          <div id="hand" class="hand"></div>
+        </div>
+        <div class="react-bar" id="react-bar"></div>
+      </div>
+    </section>
+
+    <aside id="side" class="side">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="score" role="tab">Scores</button>
+        <button class="tab" data-tab="chat" role="tab">Chat <i id="chat-badge" class="badge" hidden>0</i></button>
+        <button class="tab" data-tab="people" role="tab">People</button>
+        <button id="side-close" class="tab-close" aria-label="Close panel">✕</button>
+      </div>
+      <div id="pane-score" class="pane active"></div>
+      <div id="pane-chat" class="pane">
+        <div id="chat-log" class="chat-log"></div>
+        <form id="chat-form" class="chat-form" autocomplete="off">
+          <input id="chat-input" type="text" maxlength="300" placeholder="Say something…" enterkeyhint="send">
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+      </div>
+      <div id="pane-people" class="pane"></div>
+    </aside>
+  </div>
+
+  <nav class="bottomnav" id="bottomnav">
+    <button data-open="score">Scores</button>
+    <button data-open="chat">Chat <i id="chat-badge2" class="badge" hidden>0</i></button>
+    <button data-open="people">People</button>
+  </nav>
+</div>
+
+<div id="overlay" class="overlay" hidden></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="conn" class="conn" hidden>Reconnecting…</div>
+
+<script src="/js/cards.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
