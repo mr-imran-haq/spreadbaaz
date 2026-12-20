@@ -56,3 +56,17 @@ After connecting a custom domain, set `PUBLIC_URL` to that exact HTTPS origin an
 - `server.js` – HTTP server and WebSocket multiplayer server
 - `public/` – browser UI, assets, and SEO files
 - `test/` – game rule and bot tests
+
+## Game rules (as implemented)
+
+- Suits: Love, Dice, Chira and Trump (spade). Ace is highest, 2 is lowest. Trump beats every other suit.
+- Round 1 has no calls and no reshuffle; each trick is worth 1 point (can be switched off in the lobby).
+- From round 2 every player calls at least 2 tricks and the four calls must add up to 13 or more.
+- If the calls add up to less than 13, a player can **buy another player's cards**: the buyer takes the seller's hand and calls the seller's call + 1, the seller takes the buyer's old hand and the buyer's old call. Buying can repeat until the total reaches 13. All four players can also agree to reshuffle instead.
+- Reshuffle is offered when a player holds all 4 Aces, no Trump or no honours (A K Q J). A player with a missing suit is announced as "Sideout" (the suit is not shown).
+- Leading: the player on the dealer's right leads first, then the winner of each trick. Trump cannot be led until it has been played, unless the leader only holds Trump.
+- Following: follow the led suit and play higher if you can; if you cannot beat it, play any card of that suit. With no card of the led suit you must play a Trump that beats every Trump already on the table; if you hold Trump but none can beat the one on the table, you may play any card; with no Trump at all, any card.
+- When Trump is led, everybody must follow with Trump and play higher if they can; with no higher Trump they still play a (lower) Trump; with no Trump at all, any card. Playing the Ace of Trump does not unlock anyone's cards.
+- Scoring from round 2: win your call or one extra trick = +call. Win fewer tricks, or two or more extra tricks = -call.
+- Bonus call: call 8 or more and win exactly that many or one more = +13 points.
+- The first player to reach the target score (29 by default) wins. Everything lives in server memory and disappears when the match or room ends.

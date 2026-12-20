@@ -22,6 +22,8 @@ const MIN_CALL = 2;
 const MAX_CALL = 13;
 const CALL_NEEDED = 13;
 const DEFAULT_TARGET = 29;
+const BONUS_MIN_CALL = 8;   // call 8+ and win call or call+1 => bonus
+const BONUS_POINTS = 13;
 
 const rankLabel = (r) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A' }[r] || String(r));
 const cardId = (c) => `${c.r}${c.s}`;
@@ -96,6 +98,7 @@ class Room {
     this.handResult = null;
     this.dealId = 0;
     this.shuffleId = 0;
+    this.buyId = 0;
     this.until = 0;
     this.resetHand();
   }
@@ -111,6 +114,7 @@ class Room {
     this.votes = new Set();
     this.flags = [];
     this.lastTrick = null;
+    this.lastBuy = null;
   }
   paused() {
     return this.phase !== 'lobby' && this.seats.some((s) => s === null);
@@ -229,6 +233,7 @@ class Room {
       case 'shuffle': return this.doShuffleRequest(m, now);
       case 'call': return this.setCall(m, d);
       case 'reshuffle': return this.voteReshuffle(m, !!d.on, now);
+      case 'buy': return this.buyCards(m, d);
       case 'play': return this.play(m, d.card, now);
       case 'continue': return this.continueHand(m);
       case 'newgame': return this.newGame(m);
@@ -310,8 +315,7 @@ class Room {
       if (aces === 4) flags.push({ type: 'fourAces', seat });
       if (count.S === 0) flags.push({ type: 'noTrump', seat });
       if (honours === 0) flags.push({ type: 'noHonours', seat });
-      const missing = SUITS.filter((s) => count[s] === 0);
-      if (missing.length) flags.push({ type: 'sideout', seat, suits: missing });
+      if (SUITS.some((s) => count[s] === 0)) flags.push({ type: 'sideout', seat });
     }
     this.flags = flags;
   }
@@ -322,7 +326,7 @@ class Room {
       if (f.type === 'fourAces') this.sys(`${n} got all 4 Aces!`);
       else if (f.type === 'noTrump') this.sys(`${n} has no Trump`);
       else if (f.type === 'noHonours') this.sys(`${n} has no honours (A K Q J)`);
-      else if (f.type === 'sideout') this.sys(`${n} has Sideout (no ${f.suits.map((s) => SUIT_LABEL[s]).join(', ')})`);
+      else if (f.type === 'sideout') this.sys(`${n} has Sideout`);
     }
   }
 
@@ -364,13 +368,42 @@ class Room {
       this.locked[seat] = false;
     }
     if (!this.reshuffleReason()) this.votes = new Set();
-    if (this.allLocked() && this.callTotal() >= CALL_NEEDED) {
-      this.phase = 'reveal';
-      this.until = Date.now() + DUR.reveal;
-      this.sys(`Calls locked — total ${this.callTotal()}`);
-    } else if (this.allLocked()) {
-      this.sys(`Total calls ${this.callTotal()} is below ${CALL_NEEDED} — reshuffle or raise your call`);
-    }
+    if (this.allLocked() && this.callTotal() >= CALL_NEEDED) this.finishCalling();
+    else if (this.allLocked()) this.sys(`Total calls ${this.callTotal()} is below ${CALL_NEEDED} — buy cards, reshuffle or raise a call`);
+    if (lock && this.calls[seat] >= BONUS_MIN_CALL) this.sys(`💥 ${m.name} made a BONUS call of ${this.calls[seat]}!`);
+    this.touch();
+    return null;
+  }
+
+  finishCalling() {
+    this.phase = 'reveal';
+    this.until = Date.now() + DUR.reveal;
+    this.sys(`Calls locked — total ${this.callTotal()}`);
+  }
+
+  /** Buyer takes the seller's hand; buyer calls (seller's call + 1), seller takes buyer's old hand and call. */
+  buyCards(m, d) {
+    if (m.seat === null) return 'Only players can buy cards';
+    if (this.phase !== 'calling') return 'Cards can only be bought while calling';
+    if (this.round < 2) return 'No buying in the first round';
+    if (!this.allLocked()) return 'Wait until all four calls are locked';
+    if (this.callTotal() >= CALL_NEEDED) return 'Calls already reach 13';
+    const buyer = m.seat;
+    const seller = Math.round(Number(d.from));
+    if (!Number.isInteger(seller) || seller < 0 || seller > 3 || seller === buyer || !this.seats[seller]) return 'Pick another player';
+    if (this.calls[seller] + 1 > MAX_CALL) return `${this.nameOf(seller)}'s call is too high to buy`;
+    const bCall = this.calls[buyer];
+    const sCall = this.calls[seller];
+    [this.hands[buyer], this.hands[seller]] = [this.hands[seller], this.hands[buyer]];
+    this.calls[buyer] = sCall + 1;
+    this.calls[seller] = bCall;
+    this.votes = new Set();
+    this.computeFlags();
+    this.buyId += 1;
+    this.lastBuy = { id: this.buyId, buyer, seller };
+    this.sys(`🃏 ${this.nameOf(buyer)} bought ${this.nameOf(seller)}'s cards — now calls ${this.calls[buyer]} (${this.nameOf(seller)} calls ${this.calls[seller]})`);
+    if (this.callTotal() >= CALL_NEEDED) this.finishCalling();
+    else this.sys(`Total calls ${this.callTotal()} is still below ${CALL_NEEDED}`);
     this.touch();
     return null;
   }
@@ -406,7 +439,6 @@ class Room {
       return { cards: ns, rule: 'lead_notrump' };
     }
     const led = plays[0].card.s;
-    if (plays.some((p) => p.card.s === 'S' && p.card.r === 14)) return { cards: hand.slice(), rule: 'free_top', led };
     const spadesPlayed = plays.filter((p) => p.card.s === 'S');
     const hiSpade = spadesPlayed.reduce((mx, p) => Math.max(mx, p.card.r), 0);
     const haveLed = hand.filter((c) => c.s === led);
@@ -421,10 +453,11 @@ class Room {
       return hi.length ? { cards: hi, rule: 'follow_over', led, over: hiLed } : { cards: haveLed, rule: 'follow_any', led };
     }
     const spades = hand.filter((c) => c.s === 'S');
-    if (!spades.length) return { cards: hand.slice(), rule: 'void_free', led };
+    if (!spades.length) return { cards: hand.slice(), rule: led === 'S' ? 'void_notrump' : 'void_free', led };
     const hi = spades.filter((c) => c.r > hiSpade);
     if (hi.length) return { cards: hi, rule: hiSpade ? 'void_over' : 'void_trump', led, over: hiSpade };
-    return { cards: spades, rule: 'void_lowtrump', led, over: hiSpade };
+    // has Trump but none beats the Trump already on the table -> free choice
+    return { cards: hand.slice(), rule: 'void_cantover', led, over: hiSpade };
   }
 
   hintFor(a) {
@@ -433,14 +466,14 @@ class Room {
       case 'lead_free': return 'Your lead — play any card.';
       case 'lead_notrump': return 'Your lead — any card except Trump.';
       case 'lead_onlytrump': return 'You only hold Trump — lead any card.';
-      case 'free_top': return 'Trump Ace is down — play any card.';
       case 'follow_over':
         return a.led === 'S' ? `Play a Trump higher than the ${rankLabel(a.over)}.` : `Play a ${L(a.led)} higher than the ${rankLabel(a.over)}.`;
       case 'follow_any': return `Can't beat it — play any ${L(a.led)}.`;
       case 'follow_cut': return `Already trumped — follow ${L(a.led)}.`;
       case 'void_trump': return `No ${L(a.led)} — you must play Trump.`;
       case 'void_over': return `No ${L(a.led)} — over-trump the ${rankLabel(a.over)}.`;
-      case 'void_lowtrump': return `No ${L(a.led)} — play any Trump.`;
+      case 'void_cantover': return `No ${L(a.led)} and can't over-trump — play any card.`;
+      case 'void_notrump': return 'No Trump — play any card.';
       case 'void_free': return `No ${L(a.led)} and no Trump — play any card.`;
       default: return '';
     }
@@ -495,11 +528,13 @@ class Room {
     const call = this.calls[seat];
     const t = this.tricksWon[seat];
     let delta;
+    let bonus = false;
     if (this.round === 1) delta = this.settings.round1Points ? t : 0;
+    else if (call >= BONUS_MIN_CALL && (t === call || t === call + 1)) { delta = BONUS_POINTS; bonus = true; }
     else if (t < call) delta = -call;
     else if (this.settings.overLimit && t >= call + 2) delta = -call;
     else delta = call;
-    return { seat, call, tricks: t, delta };
+    return { seat, call, tricks: t, delta, bonus };
   }
 
   endHand() {
@@ -653,6 +688,8 @@ class Room {
         leader: this.trick.leader,
         winner: this.trick.winner,
       },
+      lastBuy: this.lastBuy,
+      bonus: { min: BONUS_MIN_CALL, points: BONUS_POINTS },
       lastTrick: this.lastTrick ? { plays: this.lastTrick.plays.map((p) => ({ seat: p.seat, card: cardId(p.card) })), winner: this.lastTrick.winner } : null,
       turn: this.turn,
       dealer: this.dealer,
@@ -673,5 +710,5 @@ class Room {
 
 module.exports = {
   Room, makeCode, cleanName, newDeck, parseCard, cardId, rankLabel, SUIT_LABEL, DUR,
-  MIN_CALL, MAX_CALL, CALL_NEEDED, DEFAULT_TARGET,
+  MIN_CALL, MAX_CALL, CALL_NEEDED, DEFAULT_TARGET, BONUS_MIN_CALL, BONUS_POINTS,
 };

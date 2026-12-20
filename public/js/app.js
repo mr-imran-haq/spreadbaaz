@@ -63,6 +63,7 @@ const Snd = {
       case 'error': this.tone(160, 0.18, 'square', 0.04); break;
       case 'win': [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.45, 'triangle', 0.07, i * 0.13)); break;
       case 'ping': this.tone(880, 0.1, 'sine', 0.04); break;
+      case 'bonus': [659, 880, 1175].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.07, i * 0.09)); break;
     }
   },
 };
@@ -75,7 +76,7 @@ let session = null;           // {code,pid,token}
 let pendingMsg = null;
 let S = null;                 // latest server state
 let inGame = false;
-let chatUnread = 0, lastChatId = 0;
+let chatUnread = 0, lastChatId = 0, pendingBuy = null;
 let myCall = 3;
 let selectedCard = null;
 let overlayKey = '';
@@ -234,9 +235,17 @@ function onState(s) {
     if (ph === 'playing' && old.phase !== 'playing') { bannerUntil = Date.now() + 7000; setTimeout(render, 7100); }
     if (s.turn !== null && s.turn === my() && s.turn !== old.turn && ph === 'playing') { Snd.play('turn'); if (navigator.vibrate) navigator.vibrate(40); }
     if (ph === 'match_end' && old.phase !== 'match_end') Snd.play('win');
+    // bonus call announced (call of 8+ just locked)
+    s.seats.forEach((p, i) => {
+      const o = old.seats[i];
+      if (old.phase === 'calling' && (ph === 'calling' || ph === 'reveal') && p.locked && p.call >= s.bonus.min && !(o && o.locked && o.call === p.call)) bonusCallFx(i, p.call);
+    });
+    // cards bought
+    if (s.lastBuy && (!old.lastBuy || old.lastBuy.id !== s.lastBuy.id)) pendingBuy = s.lastBuy;
     if (s.turn !== old.turn || ph !== old.phase) selectedCard = null;
   }
   render();
+  if (pendingBuy) { const b = pendingBuy; pendingBuy = null; buyFx(b); }
 }
 
 function render() {
@@ -255,12 +264,56 @@ function renderTop() {
     : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6m0-6 6 6"/></svg>';
 }
 
+/* ---------------- effects: callout, bonus call, card purchase ---------------- */
+function callout(html, cls, ms) {
+  const c = el('div', 'callout ' + (cls || ''), html);
+  $('#stage').appendChild(c);
+  setTimeout(() => c.remove(), ms || 2600);
+}
+function sparkBurst(r) {
+  const pc = podCenter(r), st = $('#stage').getBoundingClientRect();
+  for (let i = 0; i < 18; i++) {
+    const d = el('i', 'spark');
+    const a = (i / 18) * Math.PI * 2, dist = 50 + Math.random() * 60;
+    d.style.left = (pc.x - st.left) + 'px'; d.style.top = (pc.y - st.top) + 'px';
+    d.style.setProperty('--dx', Math.cos(a) * dist + 'px'); d.style.setProperty('--dy', Math.sin(a) * dist + 'px');
+    $('#react-layer').appendChild(d); setTimeout(() => d.remove(), 1200);
+  }
+}
+function bonusCallFx(seat, call) {
+  callout(`<small>BONUS CALL</small><b>${esc(nameOf(seat))} · ${call}</b><span>win ${call} or ${call + 1} tricks = ${S.bonus.points} points</span>`, 'bonus', 3000);
+  setTimeout(() => S && sparkBurst(rel(seat)), 120);
+  Snd.play('bonus');
+}
+function buyFx(b) {
+  if (!S) return;
+  callout(`<small>CARDS BOUGHT</small><b>${esc(nameOf(b.buyer))} ⇄ ${esc(nameOf(b.seller))}</b><span>${esc(nameOf(b.buyer))} now calls ${S.seats[b.buyer].call}</span>`, 'buy', 2800);
+  Snd.play('shuffle');
+  const me = my();
+  if (me === null || (me !== b.buyer && me !== b.seller)) return;
+  const other = me === b.buyer ? b.seller : b.buyer;
+  const from = podCenter(rel(other));
+  const cards = $$('#hand .card');
+  const tw = cssPx('--tw'), cw = cssPx('--cw');
+  cards.forEach((c, i) => {
+    c.classList.add('down');
+    const bb = c.getBoundingClientRect();
+    c.animate([
+      { transform: `translate(${from.x - (bb.left + bb.width / 2)}px,${from.y - (bb.top + bb.height / 2)}px) scale(${(tw / cw) * 0.7})`, opacity: 0 },
+      { transform: c.style.transform || 'none', opacity: 1 },
+    ], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.2,.85,.25,1)', fill: 'backwards' });
+    setTimeout(() => c.classList.remove('down'), 700 + cards.length * 45 + i * 55);
+  });
+  toast(`You now hold ${nameOf(other)}'s old cards`, 'info');
+}
+
 function liveStatus(seat) {
   const p = S.seats[seat];
   if (S.round === 1 && ['playing', 'trick_end', 'hand_end'].includes(S.phase)) return { t: `${p.tricks} won`, c: '' };
   if (S.round < 2 || p.call == null || !['reveal', 'playing', 'trick_end', 'hand_end'].includes(S.phase)) return { t: '', c: '' };
   const c = p.call, t = p.tricks;
   if (t < c) return { t: `need ${c - t} more`, c: '' };
+  if (c >= S.bonus.min && (t === c || t === c + 1)) return { t: `+${S.bonus.points} bonus ✓`, c: 'ok' };
   if (S.settings.overLimit && t >= c + 2) return { t: `over: −${c}`, c: 'bad' };
   if (S.settings.overLimit && t === c + 1) return { t: `+${c} · stop`, c: 'ok' };
   return { t: `+${c} ✓`, c: 'ok' };
@@ -284,9 +337,9 @@ function podSub(seat, r) {
   const chips = [];
   if (!p.connected) chips.push('<span class="chip wait">offline</span>');
   const ph = S.phase;
-  if (ph === 'calling') chips.push(p.locked ? `<span class="chip call">Call ${p.call}</span>` : '<span class="chip wait">calling…</span>');
+  if (ph === 'calling') chips.push(p.locked ? `<span class="chip call">${p.call >= S.bonus.min ? '★ ' : ''}Call ${p.call}</span>` : '<span class="chip wait">calling…</span>');
   else if (['reveal', 'playing', 'trick_end', 'hand_end'].includes(ph)) {
-    if (S.round >= 2 && p.call != null) chips.push(`<span class="chip call">Call ${p.call}</span>`);
+    if (S.round >= 2 && p.call != null) chips.push(`<span class="chip call">${p.call >= S.bonus.min ? '★ ' : ''}Call ${p.call}</span>`);
     chips.push(`<span class="chip ${S.round >= 2 && p.call != null && p.tricks >= p.call ? 'ok' : ''}">Won ${p.tricks}</span>`);
   } else if (ph === 'await_shuffle' && S.round > 0 && seat === S.nextDealer) chips.push('<span class="chip call">deals next</span>');
   const n = anim.dealing ? anim.dealt[seat] : p.cards;
@@ -300,6 +353,7 @@ function renderPods() {
     pod.classList.toggle('turn', S.turn === seat && S.phase === 'playing');
     pod.classList.toggle('off', !p.empty && !p.connected);
     pod.classList.toggle('empty', p.empty);
+    pod.classList.toggle('bonus', !p.empty && p.call != null && p.call >= S.bonus.min && S.round >= 2 && ['calling', 'reveal', 'playing', 'trick_end'].includes(S.phase) && (S.phase !== 'calling' || p.locked));
     const av = $('.av', pod);
     av.style.background = p.empty ? 'rgba(255,255,255,.12)' : COLORS[seat];
     $('.ini', pod).textContent = p.empty ? '?' : (p.name || '?').trim().charAt(0).toUpperCase();
@@ -511,7 +565,7 @@ function bannerList() {
     if (f.type === 'fourAces') out.push(['', `🂡 ${n} got all 4 Aces!`]);
     else if (f.type === 'noTrump') out.push([S.round >= 2 ? 'warn' : '', `${n} has no Trump`]);
     else if (f.type === 'noHonours') out.push([S.round >= 2 ? 'warn' : '', `${n} has no honours`]);
-    else if (f.type === 'sideout') out.push(['', `${n} has Sideout · no ${f.suits.map((x) => SUIT[x]).join(', ')}`]);
+    else if (f.type === 'sideout') out.push(['', `${n} has Sideout`]);
   }
   return out;
 }
@@ -560,10 +614,18 @@ function callingHTML() {
   } else {
     h += `<h4>How many tricks will you win?</h4><p>Minimum 2. All calls together must reach 13.</p>
       <div class="stepper"><button data-act="call-minus" aria-label="Less">−</button><output>${myCall}</output><button data-act="call-plus" aria-label="More">+</button></div>
-      <div class="quick">${[2, 3, 4, 5, 6, 7, 8].map((v) => `<button data-act="call-set" data-v="${v}" class="${v === myCall ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+      <div class="quick">${[2, 3, 4, 5, 6, 7, 8, 9].map((v) => `<button data-act="call-set" data-v="${v}" class="${v === myCall ? 'on' : ''}${v >= S.bonus.min ? ' bn' : ''}">${v}</button>`).join('')}</div>
+      <p class="bonus-note ${myCall >= S.bonus.min ? 'on' : ''}">${myCall >= S.bonus.min ? `★ Bonus call! Win exactly ${myCall} or ${myCall + 1} tricks for ${S.bonus.points} points.` : `Call ${S.bonus.min} or more for a bonus: ${S.bonus.points} points.`}</p>`;
   }
   h += `<div class="total-line"><span>Total calls</span><span>${total} / ${need}${total < need && S.seats.every((x) => x.locked) ? ' — too low' : ''}</span></div><div class="bar ${total >= need ? 'full' : ''}"><i style="width:${pct}%"></i></div>`;
-  h += `<div class="act-row">${p.locked ? '<button class="btn" data-act="call-unlock">Change my call</button>' : `<button class="btn primary" data-act="call-lock">Lock call ${myCall}</button>`}</div>`;
+  h += `<div class="act-row">${p.locked ? '<button class="btn" data-act="call-unlock">Change my call</button>' : `<button class="btn primary" data-act="call-lock">Lock ${myCall >= S.bonus.min ? 'BONUS ' : ''}call ${myCall}</button>`}</div>`;
+  if (p.locked && S.round >= 2 && S.seats.every((x) => x.locked) && total < need) {
+    const opts = S.seats.filter((x) => !x.empty && x.seat !== my() && x.call + 1 <= 13);
+    if (opts.length) {
+      h += `<div class="buybox"><p style="margin:0 0 6px"><b>Buy cards</b> — swap hands with a player. You call their call + 1, they take your call and your old cards.</p>${opts.map((x) =>
+        `<button class="btn small buybtn" data-act="buy" data-from="${x.seat}"><span>Buy ${esc(x.name)}'s cards</span><em>${x.call} → you call ${x.call + 1}, they call ${p.call}</em></button>`).join('')}</div>`;
+    }
+  }
   if (rs.reason) {
     const mine = rs.votes.includes(my());
     const why = rs.reason === 'special' ? 'Special hand on the table (see above).' : `Total is only ${total}.`;
@@ -681,7 +743,7 @@ function hideOverlay() { $('#overlay').hidden = true; $('#overlay').innerHTML = 
 
 function resultTable(rows, winSeat) {
   return `<table class="res"><tr><th></th><th>Call</th><th>Won</th><th>Points</th><th>Total</th></tr>${rows.map((r) =>
-    `<tr class="${winSeat === r.seat ? 'win' : ''}"><td style="color:${COLORS[r.seat]}">${esc(nameOf(r.seat))}</td><td>${r.call == null ? '–' : r.call}</td><td>${r.tricks}</td><td class="d ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.delta > 0 ? '+' : r.delta < 0 ? '−' : ''}${Math.abs(r.delta)}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>`;
+    `<tr class="${winSeat === r.seat ? 'win' : ''}"><td style="color:${COLORS[r.seat]}">${esc(nameOf(r.seat))}</td><td>${r.call == null ? '–' : r.call}</td><td>${r.tricks}</td><td class="d ${r.delta > 0 ? 'pos' : r.delta < 0 ? 'neg' : ''}">${r.bonus ? '★ ' : ''}${r.delta > 0 ? '+' : r.delta < 0 ? '−' : ''}${Math.abs(r.delta)}</td><td><b>${r.total}</b></td></tr>`).join('')}</table>`;
 }
 
 function renderOverlay() {
@@ -699,6 +761,8 @@ function renderOverlay() {
   if (ph === 'hand_end') {
     showOverlay(`<div class="modal"><h3>Round ${hr.round} complete</h3><p>${S.round === 1 ? 'First round — no calls.' : 'Calls vs tricks won'}</p>${resultTable(hr.rows)}
       <div class="act-row">${seated ? '<button class="btn primary" data-act="continue">Next round <span id="cd"></span></button>' : ''}<button class="btn" data-act="hide-overlay">View table</button></div></div>`);
+    const bn = hr.rows.filter((r) => r.bonus);
+    if (bn.length) { confetti(); Snd.play('bonus'); callout(`<small>BONUS WON</small><b>${bn.map((r) => esc(nameOf(r.seat))).join(' & ')}</b><span>+${S.bonus.points} points</span>`, 'bonus', 3200); }
     let left = Math.round((S.msLeft || 0) / 1000);
     const cd = $('#cd'); const tick = () => { if (cd) cd.textContent = left > 0 ? `(${left})` : ''; left--; };
     clearInterval(countdownTimer); tick(); countdownTimer = setInterval(tick, 1000);
@@ -734,8 +798,9 @@ function rulesModal() {
   showOverlay(`<div class="modal" style="text-align:left;max-height:88dvh;overflow:auto"><h3 style="text-align:center">How to play</h3>
     <p style="color:var(--txt);margin:8px 0"><b>Cards</b>: Love ♥, Dice ♦, Chira ♣ and Trump ♠ (Pan). Ace is highest, 2 lowest. Trump beats every other suit.</p>
     <p style="color:var(--txt);margin:8px 0"><b>Round 1</b>: no calls — win as many tricks as you can. <b>From round 2</b>: each player calls how many tricks they will win (min 2, total at least 13). If the total is below 13, everyone can agree to reshuffle.</p>
-    <p style="color:var(--txt);margin:8px 0"><b>Playing</b>: the player right of the dealer leads (not Trump until it has been played). Follow the led suit and play higher if you can. No card of that suit? Play a Trump (and over-trump if you can). No Trump either? Play anything. If the Ace of Trump is down, everyone else may play any card.</p>
-    <p style="color:var(--txt);margin:8px 0"><b>Scoring</b>: make your call (or one extra trick) and you win the call as points; fall short and you lose it. First to the target score wins.</p>
+    <p style="color:var(--txt);margin:8px 0"><b>Playing</b>: the player right of the dealer leads (not Trump until it has been played). Follow the led suit and play higher if you can. No card of that suit? Play a Trump and beat any Trump already played; if none of your Trumps can beat it, play any card. No Trump? Play anything. When Trump is led, everyone must follow with Trump and play higher if they can; a lower Trump is fine when they cannot.</p>
+    <p style="color:var(--txt);margin:8px 0"><b>Scoring</b>: win your call or one extra trick and you score the call; win fewer, or two or more extra, and you lose it. <b>Bonus call</b>: call 8 or more and win exactly that many or one more for 13 points. First to the target score wins.</p>
+    <p style="color:var(--txt);margin:8px 0"><b>Buying cards</b>: if the four calls add up to less than 13, a player can buy another player's cards. You get their hand and call their call + 1; they get your old hand and your call.</p>
     <div class="act-row"><button class="btn primary" data-act="close-modal">Got it</button></div></div>`);
 }
 function leaveModal() {
@@ -782,6 +847,7 @@ document.addEventListener('click', (e) => {
     case 'call-lock': send({ t: 'call', value: myCall, locked: true }); break;
     case 'call-unlock': send({ t: 'call', locked: false }); break;
     case 'reshuffle': send({ t: 'reshuffle', on: !S.reshuffle.votes.includes(my()) }); break;
+    case 'buy': send({ t: 'buy', from: Number(t.dataset.from) }); break;
     case 'continue': send({ t: 'continue' }); break;
     case 'newgame': hideOverlay(); send({ t: 'newgame' }); break;
     case 'hide-overlay': overlayHidden = overlayKey; hideOverlay(); overlayHidden = (S.phase + S.round); break;

@@ -68,15 +68,45 @@ test('rule 5: void player must over-trump an earlier cut', () => {
   setup(r, [[], [], [], ['2S', '5S', '9S', '4H']], [[0, '9D'], [1, '3S'], [2, '5D']]);
   assert.deepStrictEqual(ids(r.analyze(3)), ['5S', '9S']);
 });
-test('void player who cannot over-trump still must play a Trump', () => {
+test('item 2: void in led suit, holds only LOWER Trump than the one on the table -> may play ANY card', () => {
   const r = mkRoom();
-  setup(r, [[], [], [], ['2S', '4H', '6C']], [[0, '9D'], [1, '13S'], [2, '5D']]);
-  assert.deepStrictEqual(ids(r.analyze(3)), ['2S']);
+  setup(r, [[], [], [], ['2S', '4H', '6C', '8H']], [[0, '9D'], [1, '13S'], [2, '5D']]);
+  assert.deepStrictEqual(ids(r.analyze(3)), ['2S', '4H', '6C', '8H']);
 });
-test('rule 6: Trump Ace on the table -> everybody else plays ANY card', () => {
+test('item 2: player 3 who HAS the led suit after a cut just follows suit (any card of it)', () => {
+  const r = mkRoom();
+  setup(r, [[], [], ['3C', '10C', '7S', '4D'], []], [[0, '5C'], [1, '13S']]);
+  assert.deepStrictEqual(ids(r.analyze(2)), ['10C', '3C']);
+});
+test('item 4: Trump Ace on the table does NOT unlock anything - holder of led suit must follow', () => {
   const r = mkRoom();
   setup(r, [[], [], ['3D', '10D', '7S', '4C'], []], [[0, '2C'], [1, '14S']]);
-  assert.strictEqual(r.analyze(2).cards.length, 4);
+  assert.deepStrictEqual(ids(r.analyze(2)), ['4C']);
+});
+test('item 4: Trump led -> must play higher Trump if you can', () => {
+  const r = mkRoom();
+  setup(r, [[], ['3S', '10S', '4H', '6C'], [], []], [[0, '7S']], true);
+  assert.deepStrictEqual(ids(r.analyze(1)), ['10S']);
+});
+test('item 4: Trump led, cannot beat it -> must still play a Trump (lower is fine)', () => {
+  const r = mkRoom();
+  setup(r, [[], ['3S', '5S', '4H', '6C'], [], []], [[0, '12S']], true);
+  assert.deepStrictEqual(ids(r.analyze(1)), ['3S', '5S']);
+});
+test('item 4: Trump led, no Trump in hand -> any card', () => {
+  const r = mkRoom();
+  setup(r, [[], ['4H', '6C', '9D'], [], []], [[0, '12S']], true);
+  assert.strictEqual(r.analyze(1).cards.length, 3);
+});
+test('item 4: Trump Ace led, everyone with Trump must follow with a Trump', () => {
+  const r = mkRoom();
+  setup(r, [[], ['3S', '4H'], [], []], [[0, '14S']], true);
+  assert.deepStrictEqual(ids(r.analyze(1)), ['3S']);
+});
+test('void player must over-trump when he can, even if an earlier Trump was lower', () => {
+  const r = mkRoom();
+  setup(r, [[], [], [], ['2S', '14S', '4H']], [[0, '9D'], [1, '3S'], [2, '5D']]);
+  assert.deepStrictEqual(ids(r.analyze(3)), ['14S']);
 });
 test('rule 8: no led suit and no Trump -> any card', () => {
   const r = mkRoom();
@@ -170,6 +200,7 @@ test('flags: four aces / no trump / no honours / sideout', () => {
   assert.ok(has('noHonours', 1));
   assert.ok(has('noTrump', 2));
   assert.ok(has('sideout', 1));
+  assert.ok(r.flags.filter((f) => f.type === 'sideout').every((f) => !('suits' in f)), 'sideout carries no suit info');
   assert.ok(!has('fourAces', 3));
 });
 test('calls: need 13 total, min 2, reshuffle needs all 4 votes', () => {
@@ -238,6 +269,90 @@ test('duplicate names get a number', () => {
   const r = mkRoom();
   const m = r.addMember('A');
   assert.notStrictEqual(m.name, 'A');
+});
+
+console.log('Bonus call & buying cards');
+test('item 3: call 8 and win 8 -> +13 bonus', () => assert.strictEqual(scoreWith(8, 8), 13));
+test('item 3: call 8 and win 9 -> +13 bonus', () => assert.strictEqual(scoreWith(8, 9), 13));
+test('item 3: call 10 and win 11 -> +13 bonus', () => assert.strictEqual(scoreWith(10, 11), 13));
+test('item 3: call 8, win 10 (2 extra) -> minus', () => assert.strictEqual(scoreWith(8, 10), -8));
+test('item 3: call 8, win 7 -> minus', () => assert.strictEqual(scoreWith(8, 7), -8));
+test('item 3: call 7 and win 7 is a normal +7 (no bonus)', () => assert.strictEqual(scoreWith(7, 7), 7));
+test('item 3: row is flagged as bonus', () => {
+  const r = mkRoom(); r.round = 3; r.calls = [8, 2, 2, 2]; r.tricksWon = [8, 1, 2, 2];
+  assert.strictEqual(r.scoreRow(0).bonus, true);
+  assert.strictEqual(r.scoreRow(1).bonus, false);
+});
+test('item 5: call 2 and win 4 (2 extra) -> -2; win 6 -> -2; win 3 -> +2', () => {
+  assert.strictEqual(scoreWith(2, 4), -2);
+  assert.strictEqual(scoreWith(2, 6), -2);
+  assert.strictEqual(scoreWith(2, 3), 2);
+  assert.strictEqual(scoreWith(2, 1), -2);
+});
+function callingRoom(calls) {
+  const r = mkRoom();
+  r.round = 2; r.phase = 'calling'; r.dealer = 3;
+  r.hands = [0, 1, 2, 3].map((s) => [C(`${s + 2}H`), C(`${s + 2}C`)]);
+  r.computeFlags();
+  const m = (s) => r.members.get(r.seats[s]);
+  calls.forEach((v, s) => assert.strictEqual(r.setCall(m(s), { value: v }), null));
+  return { r, m };
+}
+test('item 6: example from the brief (2,4,2,3 -> total 11) -> two purchases reach 13', () => {
+  const { r, m } = callingRoom([2, 4, 2, 3]);
+  assert.strictEqual(r.phase, 'calling');
+  const h0 = r.hands[0].map((c) => c.r + c.s), h1 = r.hands[1].map((c) => c.r + c.s), h2 = r.hands[2].map((c) => c.r + c.s), h3 = r.hands[3].map((c) => c.r + c.s);
+  assert.strictEqual(r.buyCards(m(0), { from: 1 }), null);          // P1 buys P2
+  assert.deepStrictEqual(r.calls, [5, 2, 2, 3]);
+  assert.deepStrictEqual(r.hands[0].map((c) => c.r + c.s), h1);
+  assert.deepStrictEqual(r.hands[1].map((c) => c.r + c.s), h0);
+  assert.strictEqual(r.phase, 'calling');
+  assert.strictEqual(r.buyCards(m(3), { from: 2 }), null);          // P4 buys P3
+  assert.deepStrictEqual(r.calls, [5, 2, 3, 3]);
+  assert.deepStrictEqual(r.hands[3].map((c) => c.r + c.s), h2);
+  assert.deepStrictEqual(r.hands[2].map((c) => c.r + c.s), h3);
+  assert.strictEqual(r.callTotal(), 13);
+  assert.strictEqual(r.phase, 'reveal');
+});
+test('item 6: cannot buy before all calls are locked / when total already 13 / in round 1 / yourself', () => {
+  const r = mkRoom(); r.round = 2; r.phase = 'calling';
+  const m = (s) => r.members.get(r.seats[s]);
+  r.setCall(m(0), { value: 2 });
+  assert.ok(r.buyCards(m(1), { from: 0 }));
+  const b = callingRoom([4, 4, 4, 4]);
+  assert.strictEqual(b.r.phase, 'reveal');
+  assert.ok(b.r.buyCards(b.m(0), { from: 1 }));
+  const c = callingRoom([2, 2, 2, 2]);
+  assert.ok(c.r.buyCards(c.m(0), { from: 0 }), 'cannot buy from yourself');
+  c.r.round = 1;
+  assert.ok(c.r.buyCards(c.m(0), { from: 1 }), 'no buying in round 1');
+});
+test('item 6: spectator cannot buy', () => {
+  const { r } = callingRoom([2, 2, 2, 2]);
+  const sp = r.addMember('Watcher');
+  assert.ok(r.buyCards(sp, { from: 1 }));
+});
+test('item 6: cannot buy a call of 13', () => {
+  const { r, m } = callingRoom([13, 2, 2, 2]);
+  assert.ok(r.phase === 'reveal' || true);
+  r.phase = 'calling';
+  assert.ok(r.buyCards(m(1), { from: 0 }));
+});
+test('item 6: a player can buy more than once; each purchase adds 1 to the total', () => {
+  const { r, m } = callingRoom([2, 2, 2, 2]);
+  const before = r.callTotal();
+  r.buyCards(m(0), { from: 1 });
+  assert.strictEqual(r.callTotal(), before + 1);
+  r.buyCards(m(0), { from: 2 });
+  assert.strictEqual(r.callTotal(), before + 2);
+});
+test('item 1: sideout announcement never names the suit', () => {
+  const r = mkRoom();
+  r.hands = [['14S', '13S'], ['2H', '3H'], ['2D'], ['2C']].map((h) => h.map(C));
+  r.computeFlags(); r.announceFlags();
+  const msg = r.chat.filter((c) => /Sideout/.test(c.text));
+  assert.ok(msg.length >= 1);
+  msg.forEach((x) => assert.ok(!/Love|Dice|Chira|Trump|no /i.test(x.text), x.text));
 });
 
 console.log(`\n${passed} tests passed`);

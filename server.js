@@ -222,7 +222,7 @@ wss.on('connection', (ws) => {
         member.ws = null;
         send(ws, { t: 'left' });
         break;
-      case 'settings': case 'start': case 'shuffle': case 'call': case 'reshuffle':
+      case 'settings': case 'start': case 'shuffle': case 'call': case 'reshuffle': case 'buy':
       case 'play': case 'continue': case 'newgame': {
         const e = room.act(pid, msg.t, msg, now);
         if (e) err(ws, e);

@@ -35,8 +35,12 @@ function bot(c, opts = {}) {
       if (s.phase === 'await_shuffle') c.send({ t: 'shuffle' });
       else if (s.phase === 'calling') {
         if (s.reshuffle.reason && !s.reshuffle.votes.includes(seat)) c.send({ t: 'reshuffle', on: true });
-        if (!s.seats[seat].locked) { const rk = (x) => parseInt(x.slice(0, -1), 10); const strong = s.hand.filter((x) => rk(x) >= 13 || (x.endsWith('S') && rk(x) >= 9)).length; c.send({ t: 'call', value: Math.max(2, Math.min(6, strong)), locked: true }); }
-        else if (s.callTotal < 13 && s.seats.every((x) => x.locked)) c.send({ t: 'call', value: 6, locked: true });
+        if (!s.seats[seat].locked) { const rk = (x) => parseInt(x.slice(0, -1), 10); const strong = s.hand.filter((x) => rk(x) >= 13 || (x.endsWith('S') && rk(x) >= 9)).length; c.send({ t: 'call', value: process.env.CALLLOW ? 2 : c.name === 'Bot3' && strong >= 2 ? 8 : Math.max(2, Math.min(6, strong)), locked: true }); }
+        else if (s.callTotal < 13 && s.seats.every((x) => x.locked)) {
+          const from = (seat + 1) % 4;
+          if ((c.name === 'Host' || c.name === 'Bot1') && s.seats[from].call + 1 <= 13) c.send({ t: 'buy', from });
+          else c.send({ t: 'call', value: Math.max(s.seats[seat].call, 6), locked: true });
+        }
       } else if (s.phase === 'playing' && s.turn === seat && s.legal.length) {
         const rk = (x) => parseInt(x.slice(0, -1), 10); const mineT = s.seats[seat].tricks, want = (s.round === 1) ? 99 : s.seats[seat].call; const sorted = s.legal.slice().sort((a, b) => (a.endsWith('S') - b.endsWith('S')) || rk(a) - rk(b)); const pick = mineT < want ? sorted[sorted.length - 1] : sorted[0];
         c.send({ t: 'play', card: pick });
@@ -60,7 +64,7 @@ function bot(c, opts = {}) {
   assert.strictEqual(s1.state.hand.length, 0, 'spectator sees no cards');
 
   // private-info check: nobody ever receives another seat's cards
-  host.send({ t: 'settings', target: 14, overLimit: false });
+  host.send({ t: 'settings', target: 14, overLimit: process.env.OVER === '1' });
   [host, b1, b2, b3].forEach((c) => bot(c));
   b1.send({ t: 'chat', text: 'hello table' }); s1.send({ t: 'chat', text: 'spectator here' });
   await sleep(100);
@@ -73,6 +77,7 @@ function bot(c, opts = {}) {
     const s = host.state;
     if (!s) continue;
     maxRound = Math.max(maxRound, s.round);
+    if (s.lastBuy) host.maxBuy = Math.max(host.maxBuy || 0, s.lastBuy.id);
     if (s.reshuffle.reason) sawReshuffle = true;
     if (s.flags.some((f) => f.type === 'sideout')) sawSideout = true;
     // privacy: seats expose only counts
@@ -96,12 +101,25 @@ function bot(c, opts = {}) {
   assert.strictEqual(f.phase, 'match_end', 'match must finish; phase=' + f.phase + ' round=' + f.round);
   assert.ok(leftDone, 'leave scenario executed');
   const maxScore = Math.max(...f.seats.map((s) => s.score));
-  assert.ok(maxScore >= 14, 'winner reached target ' + maxScore);
+  assert.ok(maxScore >= f.settings.target, 'winner reached target ' + maxScore);
   assert.strictEqual(f.seats[f.winner].score, maxScore);
   // history sums = scores
   const sums = [0, 0, 0, 0];
   f.history.forEach((h) => h.rows.forEach((r) => (sums[r.seat] += r.delta)));
   assert.deepStrictEqual(sums, f.seats.map((s) => s.score), 'history adds up to totals');
+  // independent re-check of every score row against the written rules
+  let bonusRows = 0;
+  f.history.forEach((h) => h.rows.forEach((r) => {
+    let want;
+    if (h.round === 1) want = r.tricks;
+    else if (r.call >= 8 && (r.tricks === r.call || r.tricks === r.call + 1)) { want = 13; bonusRows++; assert.strictEqual(r.bonus, true); }
+    else if (r.tricks < r.call) want = -r.call;
+    else if (r.tricks >= r.call + 2) want = f.settings.overLimit ? -r.call : r.call;
+    else want = r.call;
+    assert.strictEqual(r.delta, want, `round ${h.round} seat ${r.seat} call ${r.call} won ${r.tricks}`);
+  }));
+  console.log(`  ok  every score row matches the rules (bonus rows: ${bonusRows}, purchases seen: ${host.maxBuy || 0})`);
+  if (process.env.CALLLOW) assert.ok(host.maxBuy >= 5, 'buying path exercised');
   // every hand: tricks total 13
   f.history.forEach((h) => assert.strictEqual(h.rows.reduce((a, r) => a + r.tricks, 0), 13));
   // calls >= 13 in rounds >= 2
